@@ -1,4 +1,4 @@
-// Resumen: Servidor Express actualizado para importar y registrar las rutas de usuarios bajo el prefijo /api.
+// Resumen: Registra locationRoutes en el servidor Express bajo /api para habilitar los endpoints de ubicaciones.
 const express = require('express');
 const cors = require('cors');
 const pool = require('./config/db');
@@ -6,7 +6,8 @@ const pool = require('./config/db');
 const innRoutes = require('./routes/innRoutes');
 const roomRoutes = require('./routes/roomRoutes');
 const vehicleRoutes = require('./routes/vehicleRoutes');
-const userRoutes = require('./routes/userRoutes'); // Asegúrate de que la ruta del archivo sea correcta
+const userRoutes = require('./routes/userRoutes');
+const locationRoutes = require('./routes/locationRoutes');
 
 const app = express();
 
@@ -17,6 +18,7 @@ app.use('/api', innRoutes);
 app.use('/api', roomRoutes);
 app.use('/api', vehicleRoutes);
 app.use('/api', userRoutes);
+app.use('/api', locationRoutes);
 
 app.get('/api/test-db', async (req, res) => {
   console.log('[Servidor] Petición de prueba de base de datos recibida.');

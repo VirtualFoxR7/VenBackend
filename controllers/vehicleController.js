@@ -1,3 +1,4 @@
+// Resumen: Actualiza VehicleController.create para recibir el arreglo opcional images en vez de image_url2..image_url5 y pasarlo a VehicleModel.create.
 const VehicleModel = require('../models/vehicleModel');
 
 const VehicleController = {
@@ -38,7 +39,6 @@ const VehicleController = {
         }
     },
 
-    // Resumen: Agrega el método create en VehicleController para validar datos obligatorios del vehículo, invocar VehicleModel.create y devolver el registro creado con código 201.
     async create(req, res) {
         try {
             const {
@@ -52,12 +52,9 @@ const VehicleController = {
                 model,
                 registration_plate,
                 image_url,
+                images,
                 status,
-                block,
-                image_url2,
-                image_url3,
-                image_url4,
-                image_url5
+                block
             } = req.body;
 
             if (!inn_id || price === undefined || price === null) {
@@ -78,12 +75,9 @@ const VehicleController = {
                 model,
                 registration_plate,
                 image_url,
+                images,
                 status,
-                block,
-                image_url2,
-                image_url3,
-                image_url4,
-                image_url5
+                block
             });
 
             res.status(201).json({

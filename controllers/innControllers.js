@@ -1,4 +1,5 @@
-const InnModel = require('../models/innModel')
+// Resumen: Ajusta InnController.create para reenviar el arreglo opcional images desde req.body hacia InnModel.create manteniendo compatibilidad con image_url.
+const InnModel = require('../models/innModel');
 
 const InnController = {
     async list(req, res) {
@@ -33,6 +34,7 @@ const InnController = {
                 name,
                 description,
                 image_url,
+                images,
                 status,
                 email,
                 phone,
@@ -58,6 +60,7 @@ const InnController = {
                 name,
                 description,
                 image_url,
+                images,
                 status,
                 email,
                 phone,

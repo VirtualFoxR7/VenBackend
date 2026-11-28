@@ -1,3 +1,4 @@
+// Resumen: Actualiza RoomController.create para aceptar el arreglo opcional images en lugar de image_url2..image_url5 y reenviarlo a RoomModel.create.
 const RoomModel = require('../models/roomModel');
 
 const RoomController = {
@@ -45,16 +46,13 @@ const RoomController = {
                 type,
                 quality,
                 image_url,
+                images,
                 description,
                 price,
                 capacity,
                 inn_id,
                 status,
-                block,
-                image_url2,
-                image_url3,
-                image_url4,
-                image_url5
+                block
             } = req.body;
 
             if (!room_number || price === undefined || price === null || !inn_id) {
@@ -69,16 +67,13 @@ const RoomController = {
                 type,
                 quality,
                 image_url,
+                images,
                 description,
                 price,
                 capacity,
                 inn_id,
                 status,
-                block,
-                image_url2,
-                image_url3,
-                image_url4,
-                image_url5
+                block
             });
 
             res.status(201).json({

@@ -1,4 +1,47 @@
+// Resumen: Actualiza VehicleModel para leer y guardar galerías en vehicle_images, eliminando image_url2..image_url5 y conservando image_url.
 const pool = require('../config/db');
+
+const normalizeVehicleImages = (images, fallbackImageUrl) => {
+    const rawList = Array.isArray(images) && images.length > 0
+        ? images
+        : fallbackImageUrl
+            ? [fallbackImageUrl]
+            : [];
+
+    return rawList
+        .map((item) => (typeof item === 'string' ? item : item?.image_url))
+        .map((url) => (typeof url === 'string' ? url.trim() : ''))
+        .filter(Boolean);
+};
+
+const attachImagesToVehicles = async (vehicles) => {
+    if (!Array.isArray(vehicles) || vehicles.length === 0) {
+        return vehicles;
+    }
+
+    const ids = vehicles.map((vehicle) => vehicle.id);
+    const placeholders = ids.map(() => '?').join(', ');
+    const [imageRows] = await pool.query(
+        `SELECT vehicle_id, image_url, sort_order
+         FROM vehicle_images
+         WHERE vehicle_id IN (${placeholders})
+         ORDER BY sort_order ASC, id ASC`,
+        ids
+    );
+
+    const imagesByVehicleId = new Map();
+    for (const row of imageRows) {
+        if (!imagesByVehicleId.has(row.vehicle_id)) {
+            imagesByVehicleId.set(row.vehicle_id, []);
+        }
+        imagesByVehicleId.get(row.vehicle_id).push(row.image_url);
+    }
+
+    return vehicles.map((vehicle) => ({
+        ...vehicle,
+        images: imagesByVehicleId.get(vehicle.id) || (vehicle.image_url ? [vehicle.image_url] : []),
+    }));
+};
 
 const VehicleModel = {
     async getAll() {
@@ -17,14 +60,10 @@ const VehicleModel = {
             vehicles.created_at, 
             vehicles.updated_at, 
             vehicles.status, 
-            vehicles.block, 
-            vehicles.image_url2, 
-            vehicles.image_url3, 
-            vehicles.image_url4, 
-            vehicles.image_url5
+            vehicles.block
         FROM vehicles`;
         const [rows] = await pool.query(query);
-        return rows;
+        return attachImagesToVehicles(rows);
     },
 
     async getById(id) {
@@ -43,15 +82,15 @@ const VehicleModel = {
             vehicles.created_at, 
             vehicles.updated_at, 
             vehicles.status, 
-            vehicles.block, 
-            vehicles.image_url2, 
-            vehicles.image_url3, 
-            vehicles.image_url4, 
-            vehicles.image_url5
+            vehicles.block
         FROM vehicles
         WHERE vehicles.id = ?`;
         const [rows] = await pool.query(query, [id]);
-        return rows[0];
+        if (!rows.length) {
+            return undefined;
+        }
+        const [vehicleWithImages] = await attachImagesToVehicles(rows);
+        return vehicleWithImages;
     },
 
     async getByInnId(innId) {
@@ -70,15 +109,11 @@ const VehicleModel = {
             vehicles.created_at, 
             vehicles.updated_at, 
             vehicles.status, 
-            vehicles.block, 
-            vehicles.image_url2, 
-            vehicles.image_url3, 
-            vehicles.image_url4, 
-            vehicles.image_url5
+            vehicles.block
         FROM vehicles
         WHERE vehicles.inn_id = ?`;
         const [rows] = await pool.query(query, [innId]);
-        return rows;
+        return attachImagesToVehicles(rows);
     },
 
     async create(vehicleData) {
@@ -93,13 +128,13 @@ const VehicleModel = {
             model = null,
             registration_plate = null,
             image_url = null,
-            status = 'available',
-            block = 0,
-            image_url2 = null,
-            image_url3 = null,
-            image_url4 = null,
-            image_url5 = null
+            images = [],
+            status = 0,
+            block = 0
         } = vehicleData;
+
+        const cleanImages = normalizeVehicleImages(images, image_url);
+        const resolvedCoverUrl = cleanImages[0] || image_url || null;
 
         const query = `INSERT INTO vehicles (
             inn_id,
@@ -113,12 +148,8 @@ const VehicleModel = {
             registration_plate,
             image_url,
             status,
-            block,
-            image_url2,
-            image_url3,
-            image_url4,
-            image_url5
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+            block
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
         const params = [
             inn_id,
@@ -130,18 +161,23 @@ const VehicleModel = {
             year,
             model,
             registration_plate,
-            image_url,
+            resolvedCoverUrl,
             status,
-            block,
-            image_url2,
-            image_url3,
-            image_url4,
-            image_url5
+            block
         ];
 
         const [result] = await pool.query(query, params);
+        const newVehicleId = result.insertId;
+
+        for (let i = 0; i < cleanImages.length; i += 1) {
+            await pool.query(
+                'INSERT INTO vehicle_images (vehicle_id, image_url, sort_order) VALUES (?, ?, ?)',
+                [newVehicleId, cleanImages[i], i + 1]
+            );
+        }
+
         return {
-            id: result.insertId,
+            id: newVehicleId,
             inn_id,
             type,
             brand,
@@ -151,13 +187,10 @@ const VehicleModel = {
             year,
             model,
             registration_plate,
-            image_url,
+            image_url: resolvedCoverUrl,
+            images: cleanImages,
             status,
-            block,
-            image_url2,
-            image_url3,
-            image_url4,
-            image_url5
+            block
         };
     }
 };
