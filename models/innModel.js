@@ -1,4 +1,6 @@
+// Resumen: Integra auditModel.record en InnModel para registrar creaciones, bloqueos y desbloqueos de posadas (y recursos asociados) sin depender de triggers SQL.
 const pool = require('../config/db');
+const auditModel = require('./auditModel');
 
 const normalizeImageList = (images, fallbackImageUrl) => {
     const rawList = Array.isArray(images) && images.length > 0
@@ -161,7 +163,7 @@ const InnModel = {
             );
         }
 
-        return {
+        const createdInn = {
             id: newInnId,
             name,
             description,
@@ -178,11 +180,22 @@ const InnModel = {
             parish_id,
             category_id
         };
+
+        await auditModel.record({
+            userId: user_id,
+            tableName: 'inns',
+            action: 'INSERT',
+            affectedId: newInnId,
+            oldData: null,
+            newData: createdInn
+        });
+
+        return createdInn;
     },
 
     async blockById(id, userId) {
         const [rows] = await pool.query(
-            'SELECT id, user_id, block FROM inns WHERE id = ?',
+            'SELECT * FROM inns WHERE id = ?',
             [id]
         );
 
@@ -194,16 +207,57 @@ const InnModel = {
             return { forbidden: true };
         }
 
+        const previousInn = rows[0];
+        const [blockedRooms] = await pool.query(
+            'SELECT id, block FROM rooms WHERE inn_id = ? AND block != 1',
+            [id]
+        );
+        const [blockedVehicles] = await pool.query(
+            'SELECT id, block FROM vehicles WHERE inn_id = ? AND block != 1',
+            [id]
+        );
+
         await pool.query('UPDATE inns SET block = 1 WHERE id = ?', [id]);
         await pool.query('UPDATE rooms SET block = 1 WHERE inn_id = ?', [id]);
         await pool.query('UPDATE vehicles SET block = 1 WHERE inn_id = ?', [id]);
+
+        await auditModel.record({
+            userId,
+            tableName: 'inns',
+            action: 'UPDATE',
+            affectedId: id,
+            oldData: previousInn,
+            newData: { ...previousInn, block: 1 }
+        });
+
+        for (const room of blockedRooms) {
+            await auditModel.record({
+                userId,
+                tableName: 'rooms',
+                action: 'UPDATE',
+                affectedId: room.id,
+                oldData: room,
+                newData: { ...room, block: 1 }
+            });
+        }
+
+        for (const vehicle of blockedVehicles) {
+            await auditModel.record({
+                userId,
+                tableName: 'vehicles',
+                action: 'UPDATE',
+                affectedId: vehicle.id,
+                oldData: vehicle,
+                newData: { ...vehicle, block: 1 }
+            });
+        }
 
         return { success: true };
     },
 
     async unblockById(id, userId) {
         const [rows] = await pool.query(
-            'SELECT id, user_id, block FROM inns WHERE id = ?',
+            'SELECT * FROM inns WHERE id = ?',
             [id]
         );
 
@@ -215,9 +269,50 @@ const InnModel = {
             return { forbidden: true };
         }
 
+        const previousInn = rows[0];
+        const [unblockedRooms] = await pool.query(
+            'SELECT id, block FROM rooms WHERE inn_id = ? AND block != 0',
+            [id]
+        );
+        const [unblockedVehicles] = await pool.query(
+            'SELECT id, block FROM vehicles WHERE inn_id = ? AND block != 0',
+            [id]
+        );
+
         await pool.query('UPDATE inns SET block = 0 WHERE id = ?', [id]);
         await pool.query('UPDATE rooms SET block = 0 WHERE inn_id = ?', [id]);
         await pool.query('UPDATE vehicles SET block = 0 WHERE inn_id = ?', [id]);
+
+        await auditModel.record({
+            userId,
+            tableName: 'inns',
+            action: 'UPDATE',
+            affectedId: id,
+            oldData: previousInn,
+            newData: { ...previousInn, block: 0 }
+        });
+
+        for (const room of unblockedRooms) {
+            await auditModel.record({
+                userId,
+                tableName: 'rooms',
+                action: 'UPDATE',
+                affectedId: room.id,
+                oldData: room,
+                newData: { ...room, block: 0 }
+            });
+        }
+
+        for (const vehicle of unblockedVehicles) {
+            await auditModel.record({
+                userId,
+                tableName: 'vehicles',
+                action: 'UPDATE',
+                affectedId: vehicle.id,
+                oldData: vehicle,
+                newData: { ...vehicle, block: 0 }
+            });
+        }
 
         return { success: true };
     }

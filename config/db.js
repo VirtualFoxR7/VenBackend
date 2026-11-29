@@ -1,6 +1,8 @@
-// Resumen: Configura y exporta el pool de conexiones de MySQL utilizando CommonJS para evitar conflictos de importación.
+// Resumen: Configura y exporta el pool de conexiones de MySQL con soporte condicional de SSL según DB_SSL y NODE_ENV.
 const mysql = require('mysql2/promise');
 require('dotenv').config();
+
+const useSsl = process.env.DB_SSL === 'true' || process.env.NODE_ENV === 'production';
 
 const pool = mysql.createPool({
   host: process.env.DB_HOST,
@@ -10,7 +12,12 @@ const pool = mysql.createPool({
   port: process.env.DB_PORT,
   waitForConnections: true,
   connectionLimit: 10,
-  queueLimit: 0
+  queueLimit: 0,
+  ...(useSsl && {
+    ssl: {
+      rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false'
+    }
+  })
 });
 
 module.exports = pool;

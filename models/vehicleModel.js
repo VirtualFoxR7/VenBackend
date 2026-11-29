@@ -1,5 +1,6 @@
-// Resumen: Elimina el filtro block = 0 en getAll, getById y getByInnId de VehicleModel y añade unblockById para reactivar un vehículo validando la propiedad del usuario.
+// Resumen: Integra auditModel.record en VehicleModel para registrar creaciones, bloqueos y desbloqueos de vehículos usando el user_id del propietario de la posada.
 const pool = require('../config/db');
+const auditModel = require('./auditModel');
 
 const normalizeVehicleImages = (images, fallbackImageUrl) => {
     const rawList = Array.isArray(images) && images.length > 0
@@ -182,7 +183,7 @@ const VehicleModel = {
             );
         }
 
-        return {
+        const createdVehicle = {
             id: newVehicleId,
             inn_id,
             type,
@@ -198,11 +199,27 @@ const VehicleModel = {
             status,
             block
         };
+
+        const [innRows] = await pool.query(
+            'SELECT user_id FROM inns WHERE id = ? LIMIT 1',
+            [inn_id]
+        );
+
+        await auditModel.record({
+            userId: innRows[0]?.user_id,
+            tableName: 'vehicles',
+            action: 'INSERT',
+            affectedId: newVehicleId,
+            oldData: null,
+            newData: createdVehicle
+        });
+
+        return createdVehicle;
     },
 
     async blockById(id, userId) {
         const [rows] = await pool.query(
-            `SELECT v.id, v.block, i.user_id
+            `SELECT v.*, i.user_id
              FROM vehicles v
              INNER JOIN inns i ON v.inn_id = i.id
              WHERE v.id = ?`,
@@ -217,14 +234,25 @@ const VehicleModel = {
             return { forbidden: true };
         }
 
+        const { user_id: _ownerId, ...previousVehicle } = rows[0];
+
         await pool.query('UPDATE vehicles SET block = 1 WHERE id = ?', [id]);
+
+        await auditModel.record({
+            userId,
+            tableName: 'vehicles',
+            action: 'UPDATE',
+            affectedId: id,
+            oldData: previousVehicle,
+            newData: { ...previousVehicle, block: 1 }
+        });
 
         return { success: true };
     },
 
     async unblockById(id, userId) {
         const [rows] = await pool.query(
-            `SELECT v.id, v.block, i.user_id
+            `SELECT v.*, i.user_id
              FROM vehicles v
              INNER JOIN inns i ON v.inn_id = i.id
              WHERE v.id = ?`,
@@ -239,7 +267,18 @@ const VehicleModel = {
             return { forbidden: true };
         }
 
+        const { user_id: _ownerId, ...previousVehicle } = rows[0];
+
         await pool.query('UPDATE vehicles SET block = 0 WHERE id = ?', [id]);
+
+        await auditModel.record({
+            userId,
+            tableName: 'vehicles',
+            action: 'UPDATE',
+            affectedId: id,
+            oldData: previousVehicle,
+            newData: { ...previousVehicle, block: 0 }
+        });
 
         return { success: true };
     }

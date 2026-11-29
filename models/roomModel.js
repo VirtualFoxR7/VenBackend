@@ -1,4 +1,6 @@
+// Resumen: Integra auditModel.record en RoomModel para registrar creaciones, bloqueos y desbloqueos de habitaciones usando el user_id del propietario de la posada.
 const pool = require('../config/db');
+const auditModel = require('./auditModel');
 
 const normalizeRoomImages = (images, fallbackImageUrl) => {
     const rawList = Array.isArray(images) && images.length > 0
@@ -163,7 +165,7 @@ const RoomModel = {
             );
         }
 
-        return {
+        const createdRoom = {
             id: newRoomId,
             room_number,
             type,
@@ -177,11 +179,27 @@ const RoomModel = {
             status,
             block
         };
+
+        const [innRows] = await pool.query(
+            'SELECT user_id FROM inns WHERE id = ? LIMIT 1',
+            [inn_id]
+        );
+
+        await auditModel.record({
+            userId: innRows[0]?.user_id,
+            tableName: 'rooms',
+            action: 'INSERT',
+            affectedId: newRoomId,
+            oldData: null,
+            newData: createdRoom
+        });
+
+        return createdRoom;
     },
 
     async blockById(id, userId) {
         const [rows] = await pool.query(
-            `SELECT r.id, r.block, i.user_id
+            `SELECT r.*, i.user_id
              FROM rooms r
              INNER JOIN inns i ON r.inn_id = i.id
              WHERE r.id = ?`,
@@ -196,14 +214,25 @@ const RoomModel = {
             return { forbidden: true };
         }
 
+        const { user_id: _ownerId, ...previousRoom } = rows[0];
+
         await pool.query('UPDATE rooms SET block = 1 WHERE id = ?', [id]);
+
+        await auditModel.record({
+            userId,
+            tableName: 'rooms',
+            action: 'UPDATE',
+            affectedId: id,
+            oldData: previousRoom,
+            newData: { ...previousRoom, block: 1 }
+        });
 
         return { success: true };
     },
 
     async unblockById(id, userId) {
         const [rows] = await pool.query(
-            `SELECT r.id, r.block, i.user_id
+            `SELECT r.*, i.user_id
              FROM rooms r
              INNER JOIN inns i ON r.inn_id = i.id
              WHERE r.id = ?`,
@@ -218,7 +247,18 @@ const RoomModel = {
             return { forbidden: true };
         }
 
+        const { user_id: _ownerId, ...previousRoom } = rows[0];
+
         await pool.query('UPDATE rooms SET block = 0 WHERE id = ?', [id]);
+
+        await auditModel.record({
+            userId,
+            tableName: 'rooms',
+            action: 'UPDATE',
+            affectedId: id,
+            oldData: previousRoom,
+            newData: { ...previousRoom, block: 0 }
+        });
 
         return { success: true };
     }

@@ -1,4 +1,4 @@
-// Resumen: Registra locationRoutes en el servidor Express bajo /api para habilitar los endpoints de ubicaciones.
+// Resumen: Configura el servidor Express con rutas de la API, límite de JSON, puerto por entorno y manejadores de 404 y errores generales.
 const express = require('express');
 const cors = require('cors');
 const pool = require('./config/db');
@@ -8,17 +8,22 @@ const roomRoutes = require('./routes/roomRoutes');
 const vehicleRoutes = require('./routes/vehicleRoutes');
 const userRoutes = require('./routes/userRoutes');
 const locationRoutes = require('./routes/locationRoutes');
+const reservationRoutes = require('./routes/reservationRoutes');
+const auditRoutes = require('./routes/auditRoutes');
 
 const app = express();
+const PORT = process.env.PORT || 3000;
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '10mb' }));
 
 app.use('/api', innRoutes);
 app.use('/api', roomRoutes);
 app.use('/api', vehicleRoutes);
 app.use('/api', userRoutes);
 app.use('/api', locationRoutes);
+app.use('/api', reservationRoutes);
+app.use('/api', auditRoutes);
 
 app.get('/api/test-db', async (req, res) => {
   console.log('[Servidor] Petición de prueba de base de datos recibida.');
@@ -40,6 +45,21 @@ app.get('/api/test-db', async (req, res) => {
   }
 });
 
-app.listen(3000, '0.0.0.0', () => {
-  console.log('Servidor corriendo en el puerto 3000');
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    message: 'Ruta no encontrada'
+  });
+});
+
+app.use((err, req, res, next) => {
+  console.error('[Servidor] Error no controlado:', err);
+  res.status(err.status || 500).json({
+    success: false,
+    error: err.message || 'Error interno del servidor'
+  });
+});
+
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`Servidor corriendo en el puerto ${PORT}`);
 });

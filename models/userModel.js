@@ -1,5 +1,6 @@
-// Resumen: Modelo de usuario actualizado con los nombres de tabla correctos ('profile') tanto para el SELECT como para el INSERT.
+// Resumen: Integra auditModel.record en UserModel.createUser para registrar nuevos perfiles en audit_log sin exponer el password en new_data.
 const pool = require('../config/db');
+const auditModel = require('./auditModel');
 
 const UserModel = {
 
@@ -47,16 +48,34 @@ const UserModel = {
 
     async createUser(userData) {
         const { first_name, last_name, email, password, profile_type } = userData;
+        const resolvedProfileType = profile_type !== undefined ? profile_type : null;
         const query = `INSERT INTO profile (first_name, last_name, email, password, profile_type) VALUES (?, ?, ?, ?, ?)`;
         const values = [
             first_name,
             last_name,
             email,
             password,
-            profile_type !== undefined ? profile_type : null
+            resolvedProfileType
         ];
         const [result] = await pool.query(query, values);
-        return result.insertId;
+        const newUserId = result.insertId;
+
+        await auditModel.record({
+            userId: newUserId,
+            tableName: 'profile',
+            action: 'INSERT',
+            affectedId: newUserId,
+            oldData: null,
+            newData: {
+                id: newUserId,
+                first_name,
+                last_name,
+                email,
+                profile_type: resolvedProfileType
+            }
+        });
+
+        return newUserId;
     }
 };
 
