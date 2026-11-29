@@ -1,4 +1,4 @@
-// Resumen: Actualiza VehicleModel para leer y guardar galerías en vehicle_images, eliminando image_url2..image_url5 y conservando image_url.
+// Resumen: Elimina el filtro block = 0 en getAll, getById y getByInnId de VehicleModel y añade unblockById para reactivar un vehículo validando la propiedad del usuario.
 const pool = require('../config/db');
 
 const normalizeVehicleImages = (images, fallbackImageUrl) => {
@@ -60,8 +60,10 @@ const VehicleModel = {
             vehicles.created_at, 
             vehicles.updated_at, 
             vehicles.status, 
-            vehicles.block
-        FROM vehicles`;
+            vehicles.block,
+            inns.user_id
+        FROM vehicles
+        INNER JOIN inns ON vehicles.inn_id = inns.id`;
         const [rows] = await pool.query(query);
         return attachImagesToVehicles(rows);
     },
@@ -82,8 +84,10 @@ const VehicleModel = {
             vehicles.created_at, 
             vehicles.updated_at, 
             vehicles.status, 
-            vehicles.block
+            vehicles.block,
+            inns.user_id
         FROM vehicles
+        INNER JOIN inns ON vehicles.inn_id = inns.id
         WHERE vehicles.id = ?`;
         const [rows] = await pool.query(query, [id]);
         if (!rows.length) {
@@ -109,8 +113,10 @@ const VehicleModel = {
             vehicles.created_at, 
             vehicles.updated_at, 
             vehicles.status, 
-            vehicles.block
+            vehicles.block,
+            inns.user_id
         FROM vehicles
+        INNER JOIN inns ON vehicles.inn_id = inns.id
         WHERE vehicles.inn_id = ?`;
         const [rows] = await pool.query(query, [innId]);
         return attachImagesToVehicles(rows);
@@ -192,6 +198,50 @@ const VehicleModel = {
             status,
             block
         };
+    },
+
+    async blockById(id, userId) {
+        const [rows] = await pool.query(
+            `SELECT v.id, v.block, i.user_id
+             FROM vehicles v
+             INNER JOIN inns i ON v.inn_id = i.id
+             WHERE v.id = ?`,
+            [id]
+        );
+
+        if (!rows.length) {
+            return { notFound: true };
+        }
+
+        if (Number(rows[0].user_id) !== Number(userId)) {
+            return { forbidden: true };
+        }
+
+        await pool.query('UPDATE vehicles SET block = 1 WHERE id = ?', [id]);
+
+        return { success: true };
+    },
+
+    async unblockById(id, userId) {
+        const [rows] = await pool.query(
+            `SELECT v.id, v.block, i.user_id
+             FROM vehicles v
+             INNER JOIN inns i ON v.inn_id = i.id
+             WHERE v.id = ?`,
+            [id]
+        );
+
+        if (!rows.length) {
+            return { notFound: true };
+        }
+
+        if (Number(rows[0].user_id) !== Number(userId)) {
+            return { forbidden: true };
+        }
+
+        await pool.query('UPDATE vehicles SET block = 0 WHERE id = ?', [id]);
+
+        return { success: true };
     }
 };
 

@@ -1,4 +1,3 @@
-// Resumen: Actualiza InnModel para guardar imágenes en inn_images al crear una posada y adjuntar el arreglo images ordenado en getAll y getById manteniendo image_url.
 const pool = require('../config/db');
 
 const normalizeImageList = (images, fallbackImageUrl) => {
@@ -179,6 +178,48 @@ const InnModel = {
             parish_id,
             category_id
         };
+    },
+
+    async blockById(id, userId) {
+        const [rows] = await pool.query(
+            'SELECT id, user_id, block FROM inns WHERE id = ?',
+            [id]
+        );
+
+        if (!rows.length) {
+            return { notFound: true };
+        }
+
+        if (Number(rows[0].user_id) !== Number(userId)) {
+            return { forbidden: true };
+        }
+
+        await pool.query('UPDATE inns SET block = 1 WHERE id = ?', [id]);
+        await pool.query('UPDATE rooms SET block = 1 WHERE inn_id = ?', [id]);
+        await pool.query('UPDATE vehicles SET block = 1 WHERE inn_id = ?', [id]);
+
+        return { success: true };
+    },
+
+    async unblockById(id, userId) {
+        const [rows] = await pool.query(
+            'SELECT id, user_id, block FROM inns WHERE id = ?',
+            [id]
+        );
+
+        if (!rows.length) {
+            return { notFound: true };
+        }
+
+        if (Number(rows[0].user_id) !== Number(userId)) {
+            return { forbidden: true };
+        }
+
+        await pool.query('UPDATE inns SET block = 0 WHERE id = ?', [id]);
+        await pool.query('UPDATE rooms SET block = 0 WHERE inn_id = ?', [id]);
+        await pool.query('UPDATE vehicles SET block = 0 WHERE inn_id = ?', [id]);
+
+        return { success: true };
     }
 };
 

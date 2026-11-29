@@ -1,4 +1,3 @@
-// Resumen: Adapta RoomModel para consultar y guardar la galería de habitaciones en room_images, eliminando image_url2..image_url5 y manteniendo image_url.
 const pool = require('../config/db');
 
 const normalizeRoomImages = (images, fallbackImageUrl) => {
@@ -56,8 +55,10 @@ const RoomModel = {
             rooms.capacity, 
             rooms.inn_id, 
             rooms.status, 
-            rooms.block
-        FROM rooms`;
+            rooms.block,
+            inns.user_id
+        FROM rooms
+        INNER JOIN inns ON rooms.inn_id = inns.id`;
         const [rows] = await pool.query(query);
         return attachImagesToRooms(rows);
     },
@@ -74,8 +75,10 @@ const RoomModel = {
             rooms.capacity, 
             rooms.inn_id, 
             rooms.status, 
-            rooms.block
+            rooms.block,
+            inns.user_id
         FROM rooms
+        INNER JOIN inns ON rooms.inn_id = inns.id
         WHERE rooms.id = ?`;
         const [rows] = await pool.query(query, [id]);
         if (!rows.length) {
@@ -97,8 +100,10 @@ const RoomModel = {
             rooms.capacity, 
             rooms.inn_id, 
             rooms.status, 
-            rooms.block
+            rooms.block,
+            inns.user_id
         FROM rooms
+        INNER JOIN inns ON rooms.inn_id = inns.id
         WHERE rooms.inn_id = ?`;
         const [rows] = await pool.query(query, [innId]);
         return attachImagesToRooms(rows);
@@ -172,6 +177,50 @@ const RoomModel = {
             status,
             block
         };
+    },
+
+    async blockById(id, userId) {
+        const [rows] = await pool.query(
+            `SELECT r.id, r.block, i.user_id
+             FROM rooms r
+             INNER JOIN inns i ON r.inn_id = i.id
+             WHERE r.id = ?`,
+            [id]
+        );
+
+        if (!rows.length) {
+            return { notFound: true };
+        }
+
+        if (Number(rows[0].user_id) !== Number(userId)) {
+            return { forbidden: true };
+        }
+
+        await pool.query('UPDATE rooms SET block = 1 WHERE id = ?', [id]);
+
+        return { success: true };
+    },
+
+    async unblockById(id, userId) {
+        const [rows] = await pool.query(
+            `SELECT r.id, r.block, i.user_id
+             FROM rooms r
+             INNER JOIN inns i ON r.inn_id = i.id
+             WHERE r.id = ?`,
+            [id]
+        );
+
+        if (!rows.length) {
+            return { notFound: true };
+        }
+
+        if (Number(rows[0].user_id) !== Number(userId)) {
+            return { forbidden: true };
+        }
+
+        await pool.query('UPDATE rooms SET block = 0 WHERE id = ?', [id]);
+
+        return { success: true };
     }
 };
 

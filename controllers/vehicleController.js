@@ -1,4 +1,4 @@
-// Resumen: Actualiza VehicleController.create para recibir el arreglo opcional images en vez de image_url2..image_url5 y pasarlo a VehicleModel.create.
+// Resumen: Incorpora el método unblock en VehicleController para desbloquear un vehículo mediante VehicleModel.unblockById verificando la propiedad del posadero.
 const VehicleModel = require('../models/vehicleModel');
 
 const VehicleController = {
@@ -87,6 +87,82 @@ const VehicleController = {
             });
         } catch (error) {
             console.error('Error al crear el vehículo:', error);
+            res.status(500).json({ success: false, error: 'Error interno del servidor' });
+        }
+    },
+
+    async block(req, res) {
+        try {
+            const { id } = req.params;
+            const ownerId = req.user?.id || req.body?.user_id;
+
+            if (!ownerId) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'El identificador del usuario es obligatorio para bloquear el vehículo'
+                });
+            }
+
+            const result = await VehicleModel.blockById(id, ownerId);
+
+            if (result.notFound) {
+                return res.status(404).json({
+                    success: false,
+                    message: 'Vehículo no encontrado'
+                });
+            }
+
+            if (result.forbidden) {
+                return res.status(403).json({
+                    success: false,
+                    message: 'No tienes permiso para bloquear este vehículo'
+                });
+            }
+
+            res.json({
+                success: true,
+                message: 'Vehículo bloqueado con éxito'
+            });
+        } catch (error) {
+            console.error('Error al bloquear el vehículo:', error);
+            res.status(500).json({ success: false, error: 'Error interno del servidor' });
+        }
+    },
+
+    async unblock(req, res) {
+        try {
+            const { id } = req.params;
+            const ownerId = req.user?.id || req.body?.user_id;
+
+            if (!ownerId) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'El identificador del usuario es obligatorio para desbloquear el vehículo'
+                });
+            }
+
+            const result = await VehicleModel.unblockById(id, ownerId);
+
+            if (result.notFound) {
+                return res.status(404).json({
+                    success: false,
+                    message: 'Vehículo no encontrado'
+                });
+            }
+
+            if (result.forbidden) {
+                return res.status(403).json({
+                    success: false,
+                    message: 'No tienes permiso para desbloquear este vehículo'
+                });
+            }
+
+            res.json({
+                success: true,
+                message: 'Vehículo desbloqueado con éxito'
+            });
+        } catch (error) {
+            console.error('Error al desbloquear el vehículo:', error);
             res.status(500).json({ success: false, error: 'Error interno del servidor' });
         }
     }

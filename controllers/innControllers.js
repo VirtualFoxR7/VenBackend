@@ -1,4 +1,4 @@
-// Resumen: Ajusta InnController.create para reenviar el arreglo opcional images desde req.body hacia InnModel.create manteniendo compatibilidad con image_url.
+// Resumen: Agrega el método unblock a InnController para reactivar una posada y sus bienes asociados mediante InnModel.unblockById.
 const InnModel = require('../models/innModel');
 
 const InnController = {
@@ -81,6 +81,82 @@ const InnController = {
         } catch (error) {
             console.error(error);
             res.status(500).json({ success: false, error: 'Error al crear la posada' });
+        }
+    },
+
+    async block(req, res) {
+        try {
+            const { id } = req.params;
+            const ownerId = req.user?.id || req.body?.user_id;
+
+            if (!ownerId) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'El identificador del usuario es obligatorio para bloquear la posada'
+                });
+            }
+
+            const result = await InnModel.blockById(id, ownerId);
+
+            if (result.notFound) {
+                return res.status(404).json({
+                    success: false,
+                    message: 'Posada no encontrada'
+                });
+            }
+
+            if (result.forbidden) {
+                return res.status(403).json({
+                    success: false,
+                    message: 'No tienes permiso para bloquear esta posada'
+                });
+            }
+
+            res.json({
+                success: true,
+                message: 'Posada y recursos asociados bloqueados con éxito'
+            });
+        } catch (error) {
+            console.error(error);
+            res.status(500).json({ success: false, error: 'Error al bloquear la posada' });
+        }
+    },
+
+    async unblock(req, res) {
+        try {
+            const { id } = req.params;
+            const ownerId = req.user?.id || req.body?.user_id;
+
+            if (!ownerId) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'El identificador del usuario es obligatorio para desbloquear la posada'
+                });
+            }
+
+            const result = await InnModel.unblockById(id, ownerId);
+
+            if (result.notFound) {
+                return res.status(404).json({
+                    success: false,
+                    message: 'Posada no encontrada'
+                });
+            }
+
+            if (result.forbidden) {
+                return res.status(403).json({
+                    success: false,
+                    message: 'No tienes permiso para desbloquear esta posada'
+                });
+            }
+
+            res.json({
+                success: true,
+                message: 'Posada y recursos asociados desbloqueados con éxito'
+            });
+        } catch (error) {
+            console.error(error);
+            res.status(500).json({ success: false, error: 'Error al desbloquear la posada' });
         }
     }
 };

@@ -1,91 +1,164 @@
-// Resumen: Actualiza RoomController.create para aceptar el arreglo opcional images en lugar de image_url2..image_url5 y reenviarlo a RoomModel.create.
-const RoomModel = require('../models/roomModel');
+// Resumen: Agrega el método unblock a InnController para reactivar una posada y sus bienes asociados mediante InnModel.unblockById.
+const InnModel = require('../models/innModel');
 
-const RoomController = {
+const InnController = {
     async list(req, res) {
         try {
-            const data = await RoomModel.getAll();
+            const data = await InnModel.getAll();
             res.json({ success: true, data });
         } catch (error) {
-            console.error('Error al obtener habitaciones:', error);
-            res.status(500).json({ success: false, error: 'Error interno del servidor' });
+            console.error(error);
+            res.status(500).json({ success: false, error: 'Error al obtener posadas' });
         }
     },
 
     async getOne(req, res) {
         try {
             const { id } = req.params;
-            const data = await RoomModel.getById(id);
+            const data = await InnModel.getById(id);
 
             if (!data) {
-                return res.status(404).json({ success: false, message: 'Habitación no encontrada' });
+                return res.status(404).json({ success: false, message: 'No encontrado' });
             }
 
             res.json({ success: true, data });
         } catch (error) {
-            console.error('Error al obtener la habitación:', error);
-            res.status(500).json({ success: false, error: 'Error interno del servidor' });
-        }
-    },
-
-    async getByInn(req, res) {
-        try {
-            const { innId } = req.params;
-            const data = await RoomModel.getByInnId(innId);
-            res.json({ success: true, data });
-        } catch (error) {
-            console.error('Error al obtener habitaciones de la posada:', error);
-            res.status(500).json({ success: false, error: 'Error interno del servidor' });
+            console.error(error);
+            res.status(500).json({ success: false, error: 'Error al obtener la posada' });
         }
     },
 
     async create(req, res) {
         try {
             const {
-                room_number,
-                type,
-                quality,
+                name,
+                description,
                 image_url,
                 images,
-                description,
-                price,
-                capacity,
-                inn_id,
                 status,
-                block
+                email,
+                phone,
+                user_id,
+                block,
+                quality,
+                state_id,
+                municipality_id,
+                parish_id,
+                category_id
             } = req.body;
 
-            if (!room_number || price === undefined || price === null || !inn_id) {
+            const ownerId = req.user?.id || user_id;
+
+            if (!name || !ownerId) {
                 return res.status(400).json({
                     success: false,
-                    message: 'El número de habitación, el precio y el identificador de la posada son obligatorios'
+                    message: 'El nombre de la posada y el identificador del usuario son obligatorios'
                 });
             }
 
-            const createdRoom = await RoomModel.create({
-                room_number,
-                type,
-                quality,
+            const createdInn = await InnModel.create({
+                name,
+                description,
                 image_url,
                 images,
-                description,
-                price,
-                capacity,
-                inn_id,
                 status,
-                block
+                email,
+                phone,
+                user_id: ownerId,
+                block,
+                quality,
+                state_id,
+                municipality_id,
+                parish_id,
+                category_id
             });
 
             res.status(201).json({
                 success: true,
-                message: 'Habitación creada con éxito',
-                data: createdRoom
+                message: 'Posada creada con éxito',
+                data: createdInn
             });
         } catch (error) {
-            console.error('Error al crear la habitación:', error);
-            res.status(500).json({ success: false, error: 'Error interno del servidor' });
+            console.error(error);
+            res.status(500).json({ success: false, error: 'Error al crear la posada' });
+        }
+    },
+
+    async block(req, res) {
+        try {
+            const { id } = req.params;
+            const ownerId = req.user?.id || req.body?.user_id;
+
+            if (!ownerId) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'El identificador del usuario es obligatorio para bloquear la posada'
+                });
+            }
+
+            const result = await InnModel.blockById(id, ownerId);
+
+            if (result.notFound) {
+                return res.status(404).json({
+                    success: false,
+                    message: 'Posada no encontrada'
+                });
+            }
+
+            if (result.forbidden) {
+                return res.status(403).json({
+                    success: false,
+                    message: 'No tienes permiso para bloquear esta posada'
+                });
+            }
+
+            res.json({
+                success: true,
+                message: 'Posada y recursos asociados bloqueados con éxito'
+            });
+        } catch (error) {
+            console.error(error);
+            res.status(500).json({ success: false, error: 'Error al bloquear la posada' });
+        }
+    },
+
+    async unblock(req, res) {
+        try {
+            const { id } = req.params;
+            const ownerId = req.user?.id || req.body?.user_id;
+
+            if (!ownerId) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'El identificador del usuario es obligatorio para desbloquear la posada'
+                });
+            }
+
+            const result = await InnModel.unblockById(id, ownerId);
+
+            if (result.notFound) {
+                return res.status(404).json({
+                    success: false,
+                    message: 'Posada no encontrada'
+                });
+            }
+
+            if (result.forbidden) {
+                return res.status(403).json({
+                    success: false,
+                    message: 'No tienes permiso para desbloquear esta posada'
+                });
+            }
+
+            res.json({
+                success: true,
+                message: 'Posada y recursos asociados desbloqueados con éxito'
+            });
+        } catch (error) {
+            console.error(error);
+            res.status(500).json({ success: false, error: 'Error al desbloquear la posada' });
         }
     }
 };
 
-module.exports = RoomController;
+module.exports = InnController;
