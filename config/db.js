@@ -1,4 +1,4 @@
-// Resumen: Configura y exporta el pool de conexiones de MySQL con soporte condicional de SSL según DB_SSL y NODE_ENV.
+// Resumen: Mantiene el pool CommonJS de mysql2 con TLSv1.2 explícito cuando se activa SSL por entorno.
 const mysql = require('mysql2/promise');
 require('dotenv').config();
 
@@ -15,6 +15,7 @@ const pool = mysql.createPool({
   queueLimit: 0,
   ...(useSsl && {
     ssl: {
+      minVersion: 'TLSv1.2',
       rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false'
     }
   })
