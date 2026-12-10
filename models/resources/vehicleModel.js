@@ -1,6 +1,6 @@
-// Resumen: Integra auditModel.record en VehicleModel para registrar creaciones, bloqueos y desbloqueos de vehículos usando el user_id del propietario de la posada.
-const pool = require('../config/db');
-const auditModel = require('./auditModel');
+// Resumen: Añade setStatusById y toggleStatusById a VehicleModel para actualizar o alternar status en vehicles según propiedad o rol administrador y registrar auditoría.
+const pool = require('../../config/db');
+const auditModel = require('../auditModel');
 
 const normalizeVehicleImages = (images, fallbackImageUrl) => {
     const rawList = Array.isArray(images) && images.length > 0
@@ -42,6 +42,82 @@ const attachImagesToVehicles = async (vehicles) => {
         ...vehicle,
         images: imagesByVehicleId.get(vehicle.id) || (vehicle.image_url ? [vehicle.image_url] : []),
     }));
+};
+
+const applyVehicleBlockState = async ({ id, nextBlockValue, actorUserId, enforceOwner = false }) => {
+    const [rows] = await pool.query(
+        `SELECT v.*, i.user_id
+         FROM vehicles v
+         INNER JOIN inns i ON v.inn_id = i.id
+         WHERE v.id = ?`,
+        [id]
+    );
+
+    if (!rows.length) {
+        return { notFound: true };
+    }
+
+    if (enforceOwner && Number(rows[0].user_id) !== Number(actorUserId)) {
+        return { forbidden: true };
+    }
+
+    const { user_id: _ownerId, ...previousVehicle } = rows[0];
+
+    await pool.query('UPDATE vehicles SET block = ? WHERE id = ?', [nextBlockValue, id]);
+
+    await auditModel.record({
+        userId: actorUserId,
+        tableName: 'vehicles',
+        action: 'UPDATE',
+        affectedId: id,
+        oldData: previousVehicle,
+        newData: { ...previousVehicle, block: nextBlockValue }
+    });
+
+    return { success: true };
+};
+
+const applyVehicleStatusState = async ({ id, nextStatusValue, actorUserId, isAdmin = false }) => {
+    const [rows] = await pool.query(
+        `SELECT v.*, i.user_id
+         FROM vehicles v
+         INNER JOIN inns i ON v.inn_id = i.id
+         WHERE v.id = ?`,
+        [id]
+    );
+
+    if (!rows.length) {
+        return { notFound: true };
+    }
+
+    const { user_id: ownerId, ...previousVehicle } = rows[0];
+
+    if (!isAdmin && Number(ownerId) !== Number(actorUserId)) {
+        return { forbidden: true };
+    }
+
+    const normalizedStatus = Number(nextStatusValue) === 1 ? 1 : 0;
+
+    await pool.query('UPDATE vehicles SET status = ? WHERE id = ?', [normalizedStatus, id]);
+
+    const updatedVehicle = {
+        ...previousVehicle,
+        status: normalizedStatus
+    };
+
+    await auditModel.record({
+        userId: actorUserId ?? ownerId,
+        tableName: 'vehicles',
+        action: 'UPDATE',
+        affectedId: id,
+        oldData: previousVehicle,
+        newData: updatedVehicle
+    });
+
+    return {
+        success: true,
+        data: updatedVehicle
+    };
 };
 
 const VehicleModel = {
@@ -217,9 +293,18 @@ const VehicleModel = {
         return createdVehicle;
     },
 
-    async blockById(id, userId) {
+    async setStatusById(id, { status, actorUserId = null, isAdmin = false } = {}) {
+        return applyVehicleStatusState({
+            id,
+            nextStatusValue: status,
+            actorUserId,
+            isAdmin
+        });
+    },
+
+    async toggleStatusById(id, { actorUserId = null, isAdmin = false } = {}) {
         const [rows] = await pool.query(
-            `SELECT v.*, i.user_id
+            `SELECT v.id, v.status, i.user_id
              FROM vehicles v
              INNER JOIN inns i ON v.inn_id = i.id
              WHERE v.id = ?`,
@@ -230,57 +315,62 @@ const VehicleModel = {
             return { notFound: true };
         }
 
-        if (Number(rows[0].user_id) !== Number(userId)) {
+        if (!isAdmin && Number(rows[0].user_id) !== Number(actorUserId)) {
             return { forbidden: true };
         }
 
-        const { user_id: _ownerId, ...previousVehicle } = rows[0];
-
-        await pool.query('UPDATE vehicles SET block = 1 WHERE id = ?', [id]);
-
-        await auditModel.record({
-            userId,
-            tableName: 'vehicles',
-            action: 'UPDATE',
-            affectedId: id,
-            oldData: previousVehicle,
-            newData: { ...previousVehicle, block: 1 }
+        const nextStatusValue = Number(rows[0].status) === 1 ? 0 : 1;
+        return applyVehicleStatusState({
+            id,
+            nextStatusValue,
+            actorUserId,
+            isAdmin
         });
+    },
 
-        return { success: true };
+    async blockById(id, userId) {
+        return applyVehicleBlockState({
+            id,
+            nextBlockValue: 1,
+            actorUserId: userId,
+            enforceOwner: true
+        });
     },
 
     async unblockById(id, userId) {
-        const [rows] = await pool.query(
-            `SELECT v.*, i.user_id
-             FROM vehicles v
-             INNER JOIN inns i ON v.inn_id = i.id
-             WHERE v.id = ?`,
-            [id]
-        );
-
-        if (!rows.length) {
-            return { notFound: true };
-        }
-
-        if (Number(rows[0].user_id) !== Number(userId)) {
-            return { forbidden: true };
-        }
-
-        const { user_id: _ownerId, ...previousVehicle } = rows[0];
-
-        await pool.query('UPDATE vehicles SET block = 0 WHERE id = ?', [id]);
-
-        await auditModel.record({
-            userId,
-            tableName: 'vehicles',
-            action: 'UPDATE',
-            affectedId: id,
-            oldData: previousVehicle,
-            newData: { ...previousVehicle, block: 0 }
+        return applyVehicleBlockState({
+            id,
+            nextBlockValue: 0,
+            actorUserId: userId,
+            enforceOwner: true
         });
+    },
 
-        return { success: true };
+    async setBlockByAdmin({ id, blocked, adminId }) {
+        return applyVehicleBlockState({
+            id,
+            nextBlockValue: blocked ? 1 : 0,
+            actorUserId: adminId,
+            enforceOwner: false
+        });
+    },
+
+    async blockByAdmin(id, adminId) {
+        return applyVehicleBlockState({
+            id,
+            nextBlockValue: 1,
+            actorUserId: adminId,
+            enforceOwner: false
+        });
+    },
+
+    async unblockByAdmin(id, adminId) {
+        return applyVehicleBlockState({
+            id,
+            nextBlockValue: 0,
+            actorUserId: adminId,
+            enforceOwner: false
+        });
     }
 };
 

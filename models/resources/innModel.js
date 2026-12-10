@@ -1,6 +1,6 @@
-// Resumen: Integra auditModel.record en InnModel para registrar creaciones, bloqueos y desbloqueos de posadas (y recursos asociados) sin depender de triggers SQL.
-const pool = require('../config/db');
-const auditModel = require('./auditModel');
+// Resumen: Añade setStatusById y toggleStatusById a InnModel para modificar o alternar status en inns respetando propiedad o rol administrador y registrando la auditoría.
+const pool = require('../../config/db');
+const auditModel = require('../auditModel');
 
 const normalizeImageList = (images, fallbackImageUrl) => {
     const rawList = Array.isArray(images) && images.length > 0
@@ -42,6 +42,111 @@ const attachImagesToInns = async (inns) => {
         ...inn,
         images: imagesByInnId.get(inn.id) || (inn.image_url ? [inn.image_url] : []),
     }));
+};
+
+const applyInnBlockState = async ({ id, nextBlockValue, actorUserId, enforceOwner = false }) => {
+    const [rows] = await pool.query(
+        'SELECT * FROM inns WHERE id = ?',
+        [id]
+    );
+
+    if (!rows.length) {
+        return { notFound: true };
+    }
+
+    if (enforceOwner && Number(rows[0].user_id) !== Number(actorUserId)) {
+        return { forbidden: true };
+    }
+
+    const previousInn = rows[0];
+    const [affectedRooms] = await pool.query(
+        'SELECT id, block FROM rooms WHERE inn_id = ? AND block != ?',
+        [id, nextBlockValue]
+    );
+    const [affectedVehicles] = await pool.query(
+        'SELECT id, block FROM vehicles WHERE inn_id = ? AND block != ?',
+        [id, nextBlockValue]
+    );
+
+    await pool.query('UPDATE inns SET block = ? WHERE id = ?', [nextBlockValue, id]);
+    await pool.query('UPDATE rooms SET block = ? WHERE inn_id = ?', [nextBlockValue, id]);
+    await pool.query('UPDATE vehicles SET block = ? WHERE inn_id = ?', [nextBlockValue, id]);
+
+    await auditModel.record({
+        userId: actorUserId,
+        tableName: 'inns',
+        action: 'UPDATE',
+        affectedId: id,
+        oldData: previousInn,
+        newData: { ...previousInn, block: nextBlockValue }
+    });
+
+    for (const room of affectedRooms) {
+        await auditModel.record({
+            userId: actorUserId,
+            tableName: 'rooms',
+            action: 'UPDATE',
+            affectedId: room.id,
+            oldData: room,
+            newData: { ...room, block: nextBlockValue }
+        });
+    }
+
+    for (const vehicle of affectedVehicles) {
+        await auditModel.record({
+            userId: actorUserId,
+            tableName: 'vehicles',
+            action: 'UPDATE',
+            affectedId: vehicle.id,
+            oldData: vehicle,
+            newData: { ...vehicle, block: nextBlockValue }
+        });
+    }
+
+    return { success: true };
+};
+
+const applyInnStatusState = async ({ id, nextStatusValue, actorUserId, isAdmin = false }) => {
+    const [rows] = await pool.query(
+        'SELECT * FROM inns WHERE id = ?',
+        [id]
+    );
+
+    if (!rows.length) {
+        return { notFound: true };
+    }
+
+    const previousInn = rows[0];
+
+    if (!isAdmin && Number(previousInn.user_id) !== Number(actorUserId)) {
+        return { forbidden: true };
+    }
+
+    const normalizedStatus = Number(nextStatusValue) === 1 ? 1 : 0;
+
+    await pool.query(
+        'UPDATE inns SET status = ? WHERE id = ?',
+        [normalizedStatus, id]
+    );
+
+    const updatedInn = {
+        ...previousInn,
+        status: normalizedStatus
+    };
+
+    await auditModel.record({
+        userId: actorUserId ?? previousInn.user_id,
+        tableName: 'inns',
+        action: 'UPDATE',
+        affectedId: id,
+        oldData: previousInn,
+        newData: updatedInn
+    });
+
+    return {
+        success: true,
+        data: updatedInn
+    };
 };
 
 const InnModel = {
@@ -193,9 +298,18 @@ const InnModel = {
         return createdInn;
     },
 
-    async blockById(id, userId) {
+    async setStatusById(id, { status, actorUserId = null, isAdmin = false } = {}) {
+        return applyInnStatusState({
+            id,
+            nextStatusValue: status,
+            actorUserId,
+            isAdmin
+        });
+    },
+
+    async toggleStatusById(id, { actorUserId = null, isAdmin = false } = {}) {
         const [rows] = await pool.query(
-            'SELECT * FROM inns WHERE id = ?',
+            'SELECT id, status, user_id FROM inns WHERE id = ?',
             [id]
         );
 
@@ -203,118 +317,62 @@ const InnModel = {
             return { notFound: true };
         }
 
-        if (Number(rows[0].user_id) !== Number(userId)) {
+        if (!isAdmin && Number(rows[0].user_id) !== Number(actorUserId)) {
             return { forbidden: true };
         }
 
-        const previousInn = rows[0];
-        const [blockedRooms] = await pool.query(
-            'SELECT id, block FROM rooms WHERE inn_id = ? AND block != 1',
-            [id]
-        );
-        const [blockedVehicles] = await pool.query(
-            'SELECT id, block FROM vehicles WHERE inn_id = ? AND block != 1',
-            [id]
-        );
-
-        await pool.query('UPDATE inns SET block = 1 WHERE id = ?', [id]);
-        await pool.query('UPDATE rooms SET block = 1 WHERE inn_id = ?', [id]);
-        await pool.query('UPDATE vehicles SET block = 1 WHERE inn_id = ?', [id]);
-
-        await auditModel.record({
-            userId,
-            tableName: 'inns',
-            action: 'UPDATE',
-            affectedId: id,
-            oldData: previousInn,
-            newData: { ...previousInn, block: 1 }
+        const nextStatusValue = Number(rows[0].status) === 1 ? 0 : 1;
+        return applyInnStatusState({
+            id,
+            nextStatusValue,
+            actorUserId,
+            isAdmin
         });
+    },
 
-        for (const room of blockedRooms) {
-            await auditModel.record({
-                userId,
-                tableName: 'rooms',
-                action: 'UPDATE',
-                affectedId: room.id,
-                oldData: room,
-                newData: { ...room, block: 1 }
-            });
-        }
-
-        for (const vehicle of blockedVehicles) {
-            await auditModel.record({
-                userId,
-                tableName: 'vehicles',
-                action: 'UPDATE',
-                affectedId: vehicle.id,
-                oldData: vehicle,
-                newData: { ...vehicle, block: 1 }
-            });
-        }
-
-        return { success: true };
+    async blockById(id, userId) {
+        return applyInnBlockState({
+            id,
+            nextBlockValue: 1,
+            actorUserId: userId,
+            enforceOwner: true
+        });
     },
 
     async unblockById(id, userId) {
-        const [rows] = await pool.query(
-            'SELECT * FROM inns WHERE id = ?',
-            [id]
-        );
-
-        if (!rows.length) {
-            return { notFound: true };
-        }
-
-        if (Number(rows[0].user_id) !== Number(userId)) {
-            return { forbidden: true };
-        }
-
-        const previousInn = rows[0];
-        const [unblockedRooms] = await pool.query(
-            'SELECT id, block FROM rooms WHERE inn_id = ? AND block != 0',
-            [id]
-        );
-        const [unblockedVehicles] = await pool.query(
-            'SELECT id, block FROM vehicles WHERE inn_id = ? AND block != 0',
-            [id]
-        );
-
-        await pool.query('UPDATE inns SET block = 0 WHERE id = ?', [id]);
-        await pool.query('UPDATE rooms SET block = 0 WHERE inn_id = ?', [id]);
-        await pool.query('UPDATE vehicles SET block = 0 WHERE inn_id = ?', [id]);
-
-        await auditModel.record({
-            userId,
-            tableName: 'inns',
-            action: 'UPDATE',
-            affectedId: id,
-            oldData: previousInn,
-            newData: { ...previousInn, block: 0 }
+        return applyInnBlockState({
+            id,
+            nextBlockValue: 0,
+            actorUserId: userId,
+            enforceOwner: true
         });
+    },
 
-        for (const room of unblockedRooms) {
-            await auditModel.record({
-                userId,
-                tableName: 'rooms',
-                action: 'UPDATE',
-                affectedId: room.id,
-                oldData: room,
-                newData: { ...room, block: 0 }
-            });
-        }
+    async setBlockByAdmin({ id, blocked, adminId }) {
+        return applyInnBlockState({
+            id,
+            nextBlockValue: blocked ? 1 : 0,
+            actorUserId: adminId,
+            enforceOwner: false
+        });
+    },
 
-        for (const vehicle of unblockedVehicles) {
-            await auditModel.record({
-                userId,
-                tableName: 'vehicles',
-                action: 'UPDATE',
-                affectedId: vehicle.id,
-                oldData: vehicle,
-                newData: { ...vehicle, block: 0 }
-            });
-        }
+    async blockByAdmin(id, adminId) {
+        return applyInnBlockState({
+            id,
+            nextBlockValue: 1,
+            actorUserId: adminId,
+            enforceOwner: false
+        });
+    },
 
-        return { success: true };
+    async unblockByAdmin(id, adminId) {
+        return applyInnBlockState({
+            id,
+            nextBlockValue: 0,
+            actorUserId: adminId,
+            enforceOwner: false
+        });
     }
 };
 
