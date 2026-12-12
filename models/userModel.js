@@ -1,4 +1,4 @@
-// Resumen: Actualiza UserModel para la tabla profile e incorpora getSummariesByIds para consultar correos y nombres de usuarios referenciados.
+// Resumen: Modelo de datos para la tabla profile con consultas de lectura, creación con actorId opcional para auditoría y bloqueo administrativo.
 const pool = require('../config/db');
 const auditModel = require('./auditModel');
 
@@ -104,7 +104,7 @@ const UserModel = {
     },
 
     async createUser(userData) {
-        const { first_name, last_name, email, password, profile_type } = userData;
+        const { first_name, last_name, email, password, profile_type, actorId } = userData;
         const resolvedProfileType = profile_type !== undefined ? profile_type : null;
         const query = `INSERT INTO profile (first_name, last_name, email, password, profile_type) VALUES (?, ?, ?, ?, ?)`;
         const values = [
@@ -118,7 +118,7 @@ const UserModel = {
         const newUserId = result.insertId;
 
         await auditModel.record({
-            userId: newUserId,
+            userId: actorId ?? newUserId,
             tableName: 'profile',
             action: 'INSERT',
             affectedId: newUserId,

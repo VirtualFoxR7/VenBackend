@@ -1,4 +1,3 @@
-// Resumen: Agrega rutas administrativas para actualizar y alternar el estatus de disponibilidad de recursos manteniendo intactas las rutas existentes.
 const express = require("express");
 const router = express.Router();
 const adminController = require("../controllers/adminController");
@@ -10,6 +9,7 @@ router.use(authMiddleware, requireAdmin);
 router.get("/status", adminController.getAdminStatus);
 
 router.get("/users", adminController.listUsers);
+router.post("/users", adminController.createUserByAdmin);
 router.patch("/users/:id/block", adminController.setUserBlockStatus);
 
 router.get("/resources", adminController.listResources);

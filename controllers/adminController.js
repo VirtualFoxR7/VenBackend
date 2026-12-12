@@ -1,4 +1,4 @@
-// Resumen: Agrega setResourceStatus y toggleResourceStatus a adminController.js para actualizar y alternar el campo status de recursos desde el módulo administrativo.
+const bcrypt = require('bcrypt');
 const ReservationModel = require('../models/reservationModel');
 const UserModel = require('../models/userModel');
 const InnModel = require('../models/resources/innModel');
@@ -7,7 +7,9 @@ const VehicleModel = require('../models/resources/vehicleModel');
 const auditModel = require('../models/auditModel');
 
 const ADMIN_ROLE = 'administrador';
+const ALLOWED_ROLES = ['turista', 'posadero', 'administrador'];
 const ALLOWED_RESERVATION_STATUSES = ['Pending', 'Confirmed', 'Cancelled'];
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const RESOURCE_MODELS = {
     inn: InnModel,
     room: RoomModel,
@@ -149,6 +151,95 @@ const adminController = {
             return res.status(500).json({
                 success: false,
                 error: 'Error al consultar los usuarios'
+            });
+        }
+    },
+
+    async createUserByAdmin(req, res) {
+        try {
+            if (!isAdminRole(req.user?.profile_type)) {
+                return res.status(403).json({
+                    success: false,
+                    error: 'Acceso restringido al rol de administrador'
+                });
+            }
+
+            const { first_name, last_name, email, password, confirm_password, profile_type } = req.body;
+            const cleanFirstName = String(first_name || '').trim();
+            const cleanLastName = String(last_name || '').trim();
+            const cleanEmail = String(email || '').trim().toLowerCase();
+            const cleanRole = String(profile_type || '').trim().toLowerCase();
+
+            if (!cleanFirstName || !cleanLastName || !cleanEmail || !password) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Nombre, apellido, correo y contraseña son obligatorios'
+                });
+            }
+
+            if (confirm_password !== undefined && password !== confirm_password) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Las contraseñas no coinciden'
+                });
+            }
+
+            if (String(password).length < 6) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'La contraseña debe tener al menos 6 caracteres'
+                });
+            }
+
+            if (!EMAIL_REGEX.test(cleanEmail)) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Formato de correo electrónico inválido'
+                });
+            }
+
+            if (!ALLOWED_ROLES.includes(cleanRole)) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Rol de usuario no válido (use turista, posadero o administrador)'
+                });
+            }
+
+            const existingUser = await UserModel.getByEmail(cleanEmail);
+            if (existingUser) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'El correo ya está registrado'
+                });
+            }
+
+            const hashedPassword = await bcrypt.hash(String(password), 10);
+            const newUserId = await UserModel.createUser({
+                first_name: cleanFirstName,
+                last_name: cleanLastName,
+                email: cleanEmail,
+                password: hashedPassword,
+                profile_type: cleanRole,
+                actorId: req.user.id
+            });
+
+            return res.status(201).json({
+                success: true,
+                message: 'Usuario registrado correctamente desde administración',
+                data: {
+                    id: newUserId,
+                    first_name: cleanFirstName,
+                    last_name: cleanLastName,
+                    email: cleanEmail,
+                    profile_type: cleanRole,
+                    block: 0
+                }
+            });
+        } catch (error) {
+            console.error('Error en createUserByAdmin:', error);
+            return res.status(500).json({
+                success: false,
+                error: 'Error al crear el usuario desde administración'
             });
         }
     },
