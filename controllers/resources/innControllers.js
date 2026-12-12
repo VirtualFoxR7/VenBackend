@@ -1,4 +1,3 @@
-// Resumen: Incorpora setStatus y toggleStatus en InnController para cambiar o alternar status de posadas según propiedad o rol administrador.
 const InnModel = require('../../models/resources/innModel');
 
 const isAdminUser = (user) =>

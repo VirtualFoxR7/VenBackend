@@ -1,4 +1,3 @@
-// Resumen: Incorpora setStatus y toggleStatus en RoomController para actualizar o alternar status de habitaciones según propiedad o rol administrador.
 const RoomModel = require('../../models/resources/roomModel');
 
 const isAdminUser = (user) =>

@@ -1,4 +1,3 @@
-// Resumen: Añade setStatus y toggleStatus en VehicleController para cambiar o alternar status de vehículos según propiedad o rol administrador.
 const VehicleModel = require('../../models/resources/vehicleModel');
 
 const isAdminUser = (user) =>
