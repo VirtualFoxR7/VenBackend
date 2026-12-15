@@ -1,6 +1,6 @@
-// Resumen: Modelo de datos para la tabla profile con consultas de lectura, creación con actorId opcional para auditoría y bloqueo administrativo.
 const pool = require('../config/db');
 const auditModel = require('./auditModel');
+const bcrypt = require('bcrypt');
 
 const sanitizeUser = (user) => {
     if (!user) return null;
@@ -133,6 +133,132 @@ const UserModel = {
         });
 
         return newUserId;
+    },
+
+    async updatePasswordById(userId, hashedPassword, actorId = null) {
+        const numericId = Number(userId);
+        if (!numericId || !hashedPassword) {
+            return false;
+        }
+
+        const existing = await this.getById(numericId);
+        if (!existing) {
+            return false;
+        }
+
+        const previousClean = sanitizeUser(existing);
+
+        await pool.query(
+            'UPDATE profile SET password = ? WHERE id = ?',
+            [hashedPassword, numericId]
+        );
+
+        await auditModel.record({
+            userId: actorId ?? numericId,
+            tableName: 'profile',
+            action: 'UPDATE',
+            affectedId: numericId,
+            oldData: previousClean,
+            newData: {
+                ...previousClean,
+                password_reset: true
+            }
+        });
+
+        return true;
+    },
+
+    async changePassword({ userId, currentPassword, newPassword, actorId = null }) {
+        const numericUserId = Number(userId);
+        if (!numericUserId || !currentPassword || !newPassword) {
+            return { invalidInput: true, message: 'Datos incompletos para cambiar la contraseña' };
+        }
+
+        const existing = await this.getById(numericUserId);
+        if (!existing) {
+            return { notFound: true, message: 'El usuario no existe' };
+        }
+
+        if (Number(existing.block) === 1) {
+            return { blocked: true, message: 'La cuenta se encuentra bloqueada' };
+        }
+
+        const userWithPassword = await this.getByEmail(existing.email);
+        if (!userWithPassword || !userWithPassword.password) {
+            return { invalidInput: true, message: 'No se pudo validar la contraseña actual' };
+        }
+
+        const isMatch = await bcrypt.compare(currentPassword, userWithPassword.password);
+        if (!isMatch) {
+            return { invalidCredentials: true, message: 'La contraseña actual no es correcta' };
+        }
+
+        const isSamePassword = await bcrypt.compare(newPassword, userWithPassword.password);
+        if (isSamePassword) {
+            return { samePassword: true, message: 'La nueva contraseña debe ser distinta a la actual' };
+        }
+
+        const saltRounds = 10;
+        const hashedPassword = await bcrypt.hash(newPassword, saltRounds);
+        const previousClean = sanitizeUser(existing);
+
+        await pool.query(
+            'UPDATE profile SET password = ? WHERE id = ?',
+            [hashedPassword, numericUserId]
+        );
+
+        const updated = await this.getById(numericUserId);
+        const updatedClean = sanitizeUser(updated);
+
+        await auditModel.record({
+            userId: actorId ?? numericUserId,
+            tableName: 'profile',
+            action: 'UPDATE',
+            affectedId: numericUserId,
+            oldData: previousClean,
+            newData: {
+                ...updatedClean,
+                password_changed: true
+            }
+        });
+
+        return {
+            updated: true,
+            user: updatedClean
+        };
+    },
+
+    async adminSetPassword({ targetUserId, newPassword, adminId }) {
+        const numericTargetId = Number(targetUserId);
+        const numericAdminId = Number(adminId);
+
+        if (!numericTargetId || !numericAdminId || !newPassword) {
+            return { invalidInput: true, message: 'Datos incompletos para asignar la contraseña' };
+        }
+
+        const adminUser = await this.getById(numericAdminId);
+        if (!adminUser || String(adminUser.profile_type || '').trim().toLowerCase() !== 'administrador') {
+            return { forbidden: true, message: 'Solo un administrador puede realizar esta acción' };
+        }
+
+        const targetUser = await this.getById(numericTargetId);
+        if (!targetUser) {
+            return { notFound: true, message: 'El usuario objetivo no existe' };
+        }
+
+        const saltRounds = 10;
+        const hashedPassword = await bcrypt.hash(String(newPassword), saltRounds);
+
+        const updated = await this.updatePasswordById(numericTargetId, hashedPassword, numericAdminId);
+        if (!updated) {
+            return { failed: true, message: 'No se pudo actualizar la contraseña del usuario' };
+        }
+
+        const updatedTarget = await this.getById(numericTargetId);
+        return {
+            updated: true,
+            user: sanitizeUser(updatedTarget)
+        };
     },
 
     async setBlockStatus({ targetUserId, blocked, adminId }) {

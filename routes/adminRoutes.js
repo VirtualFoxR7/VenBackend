@@ -11,6 +11,7 @@ router.get("/status", adminController.getAdminStatus);
 router.get("/users", adminController.listUsers);
 router.post("/users", adminController.createUserByAdmin);
 router.patch("/users/:id/block", adminController.setUserBlockStatus);
+router.post("/users/change-password", adminController.changeUserPassword);
 
 router.get("/resources", adminController.listResources);
 router.patch(

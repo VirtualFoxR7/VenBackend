@@ -244,6 +244,80 @@ const adminController = {
         }
     },
 
+    async changeUserPassword(req, res) {
+        try {
+            if (!isAdminRole(req.user?.profile_type)) {
+                return res.status(403).json({
+                    success: false,
+                    error: 'Acceso restringido al rol de administrador'
+                });
+            }
+
+            const targetUserId = Number(req.params?.id ?? req.body?.targetUserId);
+            const newPassword = String(req.body?.newPassword ?? req.body?.password ?? '');
+
+            if (!targetUserId || !newPassword) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Se requiere un id de usuario válido y la nueva contraseña'
+                });
+            }
+
+            if (newPassword.length < 6) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'La nueva contraseña debe tener al menos 6 caracteres'
+                });
+            }
+
+            const result = await UserModel.adminSetPassword({
+                targetUserId,
+                newPassword,
+                adminId: req.user.id
+            });
+
+            if (result?.invalidInput) {
+                return res.status(400).json({
+                    success: false,
+                    error: result.message
+                });
+            }
+
+            if (result?.forbidden) {
+                return res.status(403).json({
+                    success: false,
+                    error: result.message
+                });
+            }
+
+            if (result?.notFound) {
+                return res.status(404).json({
+                    success: false,
+                    error: result.message
+                });
+            }
+
+            if (!result?.updated) {
+                return res.status(500).json({
+                    success: false,
+                    error: result?.message || 'No se pudo actualizar la contraseña del usuario'
+                });
+            }
+
+            return res.status(200).json({
+                success: true,
+                message: 'Contraseña del usuario actualizada correctamente',
+                data: result.user
+            });
+        } catch (error) {
+            console.error('Error en changeUserPassword:', error);
+            return res.status(500).json({
+                success: false,
+                error: 'Error al actualizar la contraseña del usuario'
+            });
+        }
+    },
+
     async listResources(req, res) {
         try {
             const { type, blocked, innId, userId } = req.query;
