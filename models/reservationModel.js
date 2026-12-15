@@ -1,4 +1,4 @@
-// Resumen: Amplía ReservationModel con consultas por id, por usuario y por posadero, además de updateStatus con auditoría en audit_log.
+// Resumen: Actualiza ReservationModel para resolver correos y datos de bienes con las columnas reales de reservations, profile, inns, rooms y vehicles sin alterar la lógica de negocio.
 const db = require('../config/db');
 const auditModel = require('./auditModel');
 
@@ -35,27 +35,26 @@ function calculateDays(startDate, endDate) {
 const ReservationModel = {
     async findById(id) {
         const [rows] = await db.query(
-            'SELECT * FROM reservations WHERE id = ? LIMIT 1',
-            [id]
-        );
-        return rows && rows.length > 0 ? rows[0] : null;
-    },
-
-    async findByUserId(userId) {
-        const [rows] = await db.query(
-            `SELECT *
-             FROM reservations
-             WHERE user_id = ?
-             ORDER BY id DESC`,
-            [userId]
-        );
-        return rows || [];
-    },
-
-    async findByInnkeeperId(ownerId) {
-        const [rows] = await db.query(
-            `SELECT DISTINCT r.*
+            `SELECT
+                r.*,
+                client_profile.email AS client_email,
+                client_profile.first_name AS client_first_name,
+                client_profile.last_name AS client_last_name,
+                COALESCE(i_direct.id, i_room.id, i_vehicle.id) AS resolved_inn_id,
+                COALESCE(i_direct.name, i_room.name, i_vehicle.name) AS inn_name,
+                COALESCE(i_direct.email, i_room.email, i_vehicle.email) AS inn_email,
+                rm.room_number AS room_number,
+                rm.type AS room_type,
+                vh.brand AS vehicle_brand,
+                vh.model AS vehicle_model,
+                vh.registration_plate AS vehicle_plate,
+                COALESCE(i_direct.user_id, i_room.user_id, i_vehicle.user_id) AS owner_user_id,
+                owner_profile.email AS owner_email,
+                owner_profile.first_name AS owner_first_name,
+                owner_profile.last_name AS owner_last_name
              FROM reservations r
+             LEFT JOIN profile client_profile
+                ON r.user_id = client_profile.id
              LEFT JOIN inns i_direct
                 ON r.reservation_type = 'inn' AND r.inn_id = i_direct.id
              LEFT JOIN rooms rm
@@ -66,6 +65,85 @@ const ReservationModel = {
                 ON r.reservation_type = 'vehicle' AND r.vehicle_id = vh.id
              LEFT JOIN inns i_vehicle
                 ON vh.inn_id = i_vehicle.id
+             LEFT JOIN profile owner_profile
+                ON COALESCE(i_direct.user_id, i_room.user_id, i_vehicle.user_id) = owner_profile.id
+             WHERE r.id = ? LIMIT 1`,
+            [id]
+        );
+        return rows && rows.length > 0 ? rows[0] : null;
+    },
+
+    async findByUserId(userId) {
+        const [rows] = await db.query(
+            `SELECT
+                r.*,
+                client_profile.email AS client_email,
+                client_profile.first_name AS client_first_name,
+                client_profile.last_name AS client_last_name,
+                COALESCE(i_direct.id, i_room.id, i_vehicle.id) AS resolved_inn_id,
+                COALESCE(i_direct.name, i_room.name, i_vehicle.name) AS inn_name,
+                COALESCE(i_direct.email, i_room.email, i_vehicle.email) AS inn_email,
+                rm.room_number AS room_number,
+                rm.type AS room_type,
+                vh.brand AS vehicle_brand,
+                vh.model AS vehicle_model,
+                vh.registration_plate AS vehicle_plate,
+                COALESCE(i_direct.user_id, i_room.user_id, i_vehicle.user_id) AS owner_user_id,
+                owner_profile.email AS owner_email
+             FROM reservations r
+             LEFT JOIN profile client_profile
+                ON r.user_id = client_profile.id
+             LEFT JOIN inns i_direct
+                ON r.reservation_type = 'inn' AND r.inn_id = i_direct.id
+             LEFT JOIN rooms rm
+                ON r.reservation_type = 'room' AND r.room_id = rm.id
+             LEFT JOIN inns i_room
+                ON rm.inn_id = i_room.id
+             LEFT JOIN vehicles vh
+                ON r.reservation_type = 'vehicle' AND r.vehicle_id = vh.id
+             LEFT JOIN inns i_vehicle
+                ON vh.inn_id = i_vehicle.id
+             LEFT JOIN profile owner_profile
+                ON COALESCE(i_direct.user_id, i_room.user_id, i_vehicle.user_id) = owner_profile.id
+             WHERE r.user_id = ?
+             ORDER BY r.id DESC`,
+            [userId]
+        );
+        return rows || [];
+    },
+
+    async findByInnkeeperId(ownerId) {
+        const [rows] = await db.query(
+            `SELECT DISTINCT
+                r.*,
+                client_profile.email AS client_email,
+                client_profile.first_name AS client_first_name,
+                client_profile.last_name AS client_last_name,
+                COALESCE(i_direct.id, i_room.id, i_vehicle.id) AS resolved_inn_id,
+                COALESCE(i_direct.name, i_room.name, i_vehicle.name) AS inn_name,
+                COALESCE(i_direct.email, i_room.email, i_vehicle.email) AS inn_email,
+                rm.room_number AS room_number,
+                rm.type AS room_type,
+                vh.brand AS vehicle_brand,
+                vh.model AS vehicle_model,
+                vh.registration_plate AS vehicle_plate,
+                COALESCE(i_direct.user_id, i_room.user_id, i_vehicle.user_id) AS owner_user_id,
+                owner_profile.email AS owner_email
+             FROM reservations r
+             LEFT JOIN profile client_profile
+                ON r.user_id = client_profile.id
+             LEFT JOIN inns i_direct
+                ON r.reservation_type = 'inn' AND r.inn_id = i_direct.id
+             LEFT JOIN rooms rm
+                ON r.reservation_type = 'room' AND r.room_id = rm.id
+             LEFT JOIN inns i_room
+                ON rm.inn_id = i_room.id
+             LEFT JOIN vehicles vh
+                ON r.reservation_type = 'vehicle' AND r.vehicle_id = vh.id
+             LEFT JOIN inns i_vehicle
+                ON vh.inn_id = i_vehicle.id
+             LEFT JOIN profile owner_profile
+                ON COALESCE(i_direct.user_id, i_room.user_id, i_vehicle.user_id) = owner_profile.id
              WHERE i_direct.user_id = ?
                 OR i_room.user_id = ?
                 OR i_vehicle.user_id = ?
@@ -73,6 +151,84 @@ const ReservationModel = {
             [ownerId, ownerId, ownerId]
         );
         return rows || [];
+    },
+
+    async findAllForAdmin({ status = null, reservationType = null, innkeeperId = null, userId = null, limit = 50, offset = 0 } = {}) {
+        const conditions = [];
+        const params = [];
+
+        if (status && ALLOWED_STATUSES.includes(status)) {
+            conditions.push('r.status = ?');
+            params.push(status);
+        }
+
+        if (reservationType && ['inn', 'room', 'vehicle'].includes(reservationType)) {
+            conditions.push('r.reservation_type = ?');
+            params.push(reservationType);
+        }
+
+        if (userId !== undefined && userId !== null && userId !== '') {
+            conditions.push('r.user_id = ?');
+            params.push(Number(userId));
+        }
+
+        if (innkeeperId !== undefined && innkeeperId !== null && innkeeperId !== '') {
+            conditions.push('COALESCE(i_direct.user_id, i_room.user_id, i_vehicle.user_id) = ?');
+            params.push(Number(innkeeperId));
+        }
+
+        const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+        const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 200);
+        const safeOffset = Math.max(Number(offset) || 0, 0);
+
+        const [rows] = await db.query(
+            `SELECT
+                r.*,
+                client_profile.first_name AS client_first_name,
+                client_profile.last_name AS client_last_name,
+                client_profile.email AS client_email,
+                COALESCE(i_direct.id, i_room.id, i_vehicle.id) AS resolved_inn_id,
+                COALESCE(i_direct.name, i_room.name, i_vehicle.name) AS inn_name,
+                COALESCE(i_direct.email, i_room.email, i_vehicle.email) AS inn_email,
+                rm.room_number AS room_number,
+                rm.type AS room_type,
+                vh.brand AS vehicle_brand,
+                vh.model AS vehicle_model,
+                vh.registration_plate AS vehicle_plate,
+                COALESCE(i_direct.user_id, i_room.user_id, i_vehicle.user_id) AS owner_user_id,
+                owner_profile.first_name AS owner_first_name,
+                owner_profile.last_name AS owner_last_name,
+                owner_profile.email AS owner_email
+             FROM reservations r
+             LEFT JOIN profile client_profile
+                ON r.user_id = client_profile.id
+             LEFT JOIN inns i_direct
+                ON r.reservation_type = 'inn' AND r.inn_id = i_direct.id
+             LEFT JOIN rooms rm
+                ON r.reservation_type = 'room' AND r.room_id = rm.id
+             LEFT JOIN inns i_room
+                ON rm.inn_id = i_room.id
+             LEFT JOIN vehicles vh
+                ON r.reservation_type = 'vehicle' AND r.vehicle_id = vh.id
+             LEFT JOIN inns i_vehicle
+                ON vh.inn_id = i_vehicle.id
+             LEFT JOIN profile owner_profile
+                ON COALESCE(i_direct.user_id, i_room.user_id, i_vehicle.user_id) = owner_profile.id
+             ${whereClause}
+             ORDER BY r.id DESC
+             LIMIT ? OFFSET ?`,
+            [...params, safeLimit, safeOffset]
+        );
+
+        return rows || [];
+    },
+
+    async findPendingForAdmin({ limit = 50, offset = 0 } = {}) {
+        return this.findAllForAdmin({
+            status: 'Pending',
+            limit,
+            offset
+        });
     },
 
     async updateStatus({ id, status, userId = null }) {

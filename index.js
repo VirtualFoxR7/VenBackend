@@ -1,15 +1,16 @@
-// Resumen: Configura el servidor Express con rutas de la API, límite de JSON, puerto por entorno y manejadores de 404 y errores generales.
+// Resumen: Añade la importación y el montaje de adminRoutes en /api/admin en el servidor Express de VenBooking.
 const express = require('express');
 const cors = require('cors');
 const pool = require('./config/db');
 
-const innRoutes = require('./routes/innRoutes');
-const roomRoutes = require('./routes/roomRoutes');
-const vehicleRoutes = require('./routes/vehicleRoutes');
+const innRoutes = require('./routes/resources/innRoutes');
+const roomRoutes = require('./routes/resources/roomRoutes');
+const vehicleRoutes = require('./routes/resources/vehicleRoutes');
 const userRoutes = require('./routes/userRoutes');
 const locationRoutes = require('./routes/locationRoutes');
 const reservationRoutes = require('./routes/reservationRoutes');
 const auditRoutes = require('./routes/auditRoutes');
+const adminRoutes = require('./routes/adminRoutes');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -24,6 +25,7 @@ app.use('/api', userRoutes);
 app.use('/api', locationRoutes);
 app.use('/api', reservationRoutes);
 app.use('/api', auditRoutes);
+app.use('/api/admin', adminRoutes);
 
 app.get('/api/test-db', async (req, res) => {
   console.log('[Servidor] Petición de prueba de base de datos recibida.');

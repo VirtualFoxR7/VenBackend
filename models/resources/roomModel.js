@@ -1,6 +1,6 @@
-// Resumen: Integra auditModel.record en RoomModel para registrar creaciones, bloqueos y desbloqueos de habitaciones usando el user_id del propietario de la posada.
-const pool = require('../config/db');
-const auditModel = require('./auditModel');
+// Resumen: Añade setStatusById y toggleStatusById a RoomModel para cambiar o alternar status en rooms según propiedad o rol administrador y registrar auditoría.
+const pool = require('../../config/db');
+const auditModel = require('../auditModel');
 
 const normalizeRoomImages = (images, fallbackImageUrl) => {
     const rawList = Array.isArray(images) && images.length > 0
@@ -42,6 +42,82 @@ const attachImagesToRooms = async (rooms) => {
         ...room,
         images: imagesByRoomId.get(room.id) || (room.image_url ? [room.image_url] : []),
     }));
+};
+
+const applyRoomBlockState = async ({ id, nextBlockValue, actorUserId, enforceOwner = false }) => {
+    const [rows] = await pool.query(
+        `SELECT r.*, i.user_id
+         FROM rooms r
+         INNER JOIN inns i ON r.inn_id = i.id
+         WHERE r.id = ?`,
+        [id]
+    );
+
+    if (!rows.length) {
+        return { notFound: true };
+    }
+
+    if (enforceOwner && Number(rows[0].user_id) !== Number(actorUserId)) {
+        return { forbidden: true };
+    }
+
+    const { user_id: _ownerId, ...previousRoom } = rows[0];
+
+    await pool.query('UPDATE rooms SET block = ? WHERE id = ?', [nextBlockValue, id]);
+
+    await auditModel.record({
+        userId: actorUserId,
+        tableName: 'rooms',
+        action: 'UPDATE',
+        affectedId: id,
+        oldData: previousRoom,
+        newData: { ...previousRoom, block: nextBlockValue }
+    });
+
+    return { success: true };
+};
+
+const applyRoomStatusState = async ({ id, nextStatusValue, actorUserId, isAdmin = false }) => {
+    const [rows] = await pool.query(
+        `SELECT r.*, i.user_id
+         FROM rooms r
+         INNER JOIN inns i ON r.inn_id = i.id
+         WHERE r.id = ?`,
+        [id]
+    );
+
+    if (!rows.length) {
+        return { notFound: true };
+    }
+
+    const { user_id: ownerId, ...previousRoom } = rows[0];
+
+    if (!isAdmin && Number(ownerId) !== Number(actorUserId)) {
+        return { forbidden: true };
+    }
+
+    const normalizedStatus = Number(nextStatusValue) === 1 ? 1 : 0;
+
+    await pool.query('UPDATE rooms SET status = ? WHERE id = ?', [normalizedStatus, id]);
+
+    const updatedRoom = {
+        ...previousRoom,
+        status: normalizedStatus
+    };
+
+    await auditModel.record({
+        userId: actorUserId ?? ownerId,
+        tableName: 'rooms',
+        action: 'UPDATE',
+        affectedId: id,
+        oldData: previousRoom,
+        newData: updatedRoom
+    });
+
+    return {
+        success: true,
+        data: updatedRoom
+    };
 };
 
 const RoomModel = {
@@ -197,9 +273,18 @@ const RoomModel = {
         return createdRoom;
     },
 
-    async blockById(id, userId) {
+    async setStatusById(id, { status, actorUserId = null, isAdmin = false } = {}) {
+        return applyRoomStatusState({
+            id,
+            nextStatusValue: status,
+            actorUserId,
+            isAdmin
+        });
+    },
+
+    async toggleStatusById(id, { actorUserId = null, isAdmin = false } = {}) {
         const [rows] = await pool.query(
-            `SELECT r.*, i.user_id
+            `SELECT r.id, r.status, i.user_id
              FROM rooms r
              INNER JOIN inns i ON r.inn_id = i.id
              WHERE r.id = ?`,
@@ -210,57 +295,62 @@ const RoomModel = {
             return { notFound: true };
         }
 
-        if (Number(rows[0].user_id) !== Number(userId)) {
+        if (!isAdmin && Number(rows[0].user_id) !== Number(actorUserId)) {
             return { forbidden: true };
         }
 
-        const { user_id: _ownerId, ...previousRoom } = rows[0];
-
-        await pool.query('UPDATE rooms SET block = 1 WHERE id = ?', [id]);
-
-        await auditModel.record({
-            userId,
-            tableName: 'rooms',
-            action: 'UPDATE',
-            affectedId: id,
-            oldData: previousRoom,
-            newData: { ...previousRoom, block: 1 }
+        const nextStatusValue = Number(rows[0].status) === 1 ? 0 : 1;
+        return applyRoomStatusState({
+            id,
+            nextStatusValue,
+            actorUserId,
+            isAdmin
         });
+    },
 
-        return { success: true };
+    async blockById(id, userId) {
+        return applyRoomBlockState({
+            id,
+            nextBlockValue: 1,
+            actorUserId: userId,
+            enforceOwner: true
+        });
     },
 
     async unblockById(id, userId) {
-        const [rows] = await pool.query(
-            `SELECT r.*, i.user_id
-             FROM rooms r
-             INNER JOIN inns i ON r.inn_id = i.id
-             WHERE r.id = ?`,
-            [id]
-        );
-
-        if (!rows.length) {
-            return { notFound: true };
-        }
-
-        if (Number(rows[0].user_id) !== Number(userId)) {
-            return { forbidden: true };
-        }
-
-        const { user_id: _ownerId, ...previousRoom } = rows[0];
-
-        await pool.query('UPDATE rooms SET block = 0 WHERE id = ?', [id]);
-
-        await auditModel.record({
-            userId,
-            tableName: 'rooms',
-            action: 'UPDATE',
-            affectedId: id,
-            oldData: previousRoom,
-            newData: { ...previousRoom, block: 0 }
+        return applyRoomBlockState({
+            id,
+            nextBlockValue: 0,
+            actorUserId: userId,
+            enforceOwner: true
         });
+    },
 
-        return { success: true };
+    async setBlockByAdmin({ id, blocked, adminId }) {
+        return applyRoomBlockState({
+            id,
+            nextBlockValue: blocked ? 1 : 0,
+            actorUserId: adminId,
+            enforceOwner: false
+        });
+    },
+
+    async blockByAdmin(id, adminId) {
+        return applyRoomBlockState({
+            id,
+            nextBlockValue: 1,
+            actorUserId: adminId,
+            enforceOwner: false
+        });
+    },
+
+    async unblockByAdmin(id, adminId) {
+        return applyRoomBlockState({
+            id,
+            nextBlockValue: 0,
+            actorUserId: adminId,
+            enforceOwner: false
+        });
     }
 };
 
