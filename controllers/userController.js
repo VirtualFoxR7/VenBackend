@@ -136,7 +136,9 @@ const signIn = async (req, res) => {
                 email: user.email,
                 first_name: user.first_name,
                 last_name: user.last_name,
-                profile_type: user.profile_type
+                profile_type: user.profile_type,
+                profile_image_url: user.profile_image_url || null,
+                banner_image_url: user.banner_image_url || null
             }
         });
     } catch (error) {
