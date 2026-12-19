@@ -1,4 +1,3 @@
-// Resumen: Integra los enrutadores de medios de perfil y de recursos (inn, room, vehicle) en /api y registra el pool de base de datos en la instancia de Express.
 const express = require('express');
 const cors = require('cors');
 const pool = require('./config/db');
@@ -13,6 +12,7 @@ const auditRoutes = require('./routes/auditRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 const profileMediaRoutes = require('./routes/media/profile');
 const resourceMediaRoutes = require('./routes/media/resources');
+const paymentMediaRoutes = require('./routes/media/payment');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -32,6 +32,7 @@ app.use('/api', auditRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api', profileMediaRoutes);
 app.use('/api', resourceMediaRoutes);
+app.use('/api', paymentMediaRoutes);
 
 app.get('/api/test-db', async (req, res) => {
   console.log('[Servidor] Petición de prueba de base de datos recibida.');
