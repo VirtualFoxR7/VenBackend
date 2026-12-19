@@ -1,4 +1,3 @@
-// Resumen: Añade la importación y el montaje de adminRoutes en /api/admin en el servidor Express de VenBooking.
 const express = require('express');
 const cors = require('cors');
 const pool = require('./config/db');
@@ -11,9 +10,14 @@ const locationRoutes = require('./routes/locationRoutes');
 const reservationRoutes = require('./routes/reservationRoutes');
 const auditRoutes = require('./routes/auditRoutes');
 const adminRoutes = require('./routes/adminRoutes');
+const profileMediaRoutes = require('./routes/media/profile');
+const resourceMediaRoutes = require('./routes/media/resources');
+const paymentMediaRoutes = require('./routes/media/payment');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+
+app.set('db', pool);
 
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
@@ -26,6 +30,9 @@ app.use('/api', locationRoutes);
 app.use('/api', reservationRoutes);
 app.use('/api', auditRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api', profileMediaRoutes);
+app.use('/api', resourceMediaRoutes);
+app.use('/api', paymentMediaRoutes);
 
 app.get('/api/test-db', async (req, res) => {
   console.log('[Servidor] Petición de prueba de base de datos recibida.');
